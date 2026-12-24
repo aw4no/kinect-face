@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.1.1 (2026-12-24)
+- "Update available" now shows right after a release (GitHub's raw-file cache could hide it for a few minutes).
+
 ## 1.1.0 (2026-12-24)
 - No more timer: the scanner tracks your head live and shows a coverage map of your head (ears, face, chin,
   top). Parts turn white once a sharp, steady photo has seen them head-on; red parts are still needed.

@@ -48,7 +48,15 @@ def _get(url, timeout):
 
 
 def remote_version(timeout=4):
-    return _get(f"https://raw.githubusercontent.com/{REPO}/{BRANCH}/VERSION", timeout).decode().strip()
+    """The newest VERSION on GitHub. The API answers right after a release; raw.githubusercontent.com can serve
+    a cached copy for a few minutes, so it's only the fallback."""
+    try:
+        req = urllib.request.Request(f"https://api.github.com/repos/{REPO}/contents/VERSION?ref={BRANCH}",
+                                     headers={"User-Agent": "kinect-face-updater", "Accept": "application/vnd.github.raw"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.read().decode().strip()
+    except Exception:
+        return _get(f"https://raw.githubusercontent.com/{REPO}/{BRANCH}/VERSION", timeout).decode().strip()
 
 
 def check(timeout=4):
