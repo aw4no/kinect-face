@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kinect face viewer</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{--on:#fff;--red:#ff2e4d}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#000;color:#ededed;font:13px "JetBrains Mono",ui-monospace,monospace;overflow:hidden}
+canvas{display:block}
+.hud{position:fixed;left:18px;top:16px;display:flex;flex-wrap:wrap;gap:8px;z-index:2}
+button,label.btn{min-height:40px;padding:0 16px;border-radius:99px;border:1px solid #333;background:#0a0a0a;color:#ededed;font:inherit;cursor:pointer;display:inline-flex;align-items:center}
+button.on{background:var(--on);color:#000;border-color:var(--on);box-shadow:0 0 10px rgb(255 255 255/.3)}
+.info{position:fixed;left:18px;bottom:16px;color:#8c8c8c;z-index:2;max-width:70ch}
+.info b{color:var(--red)}
+.drop{position:fixed;inset:0;display:none;place-items:center;background:rgb(255 46 77/.1);border:3px dashed var(--red);font-size:22px;z-index:3}
+.slide{position:fixed;right:18px;top:16px;z-index:2;display:flex;align-items:center;gap:10px;color:#8c8c8c}
+input[type=range]{accent-color:var(--red)}
+</style>
+</head>
+<body>
+<div class="hud">
+  <button data-m="hover" class="on">Hover lens</button><button data-m="points">Infrared</button><button data-m="wire">Wire</button><button data-m="colour">Colour</button>
+  <label class="btn">Open .glb<input type="file" id="file" accept=".glb,.gltf" hidden></label>
+</div>
+<div class="slide">scatter <input type="range" id="scatter" min="0" max="1" step="0.01" value="0"></div>
+<div class="info" id="info">Loading…</div>
+<div class="drop" id="drop">Drop face.glb</div>
+
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {MeshSurfaceSampler} from 'three/addons/math/MeshSurfaceSampler.js';
+
+const info=document.getElementById('info');
+const renderer=new THREE.WebGLRenderer({antialias:true});
+const DPR=Math.min(devicePixelRatio,2);renderer.setPixelRatio(DPR);
+document.body.appendChild(renderer.domElement);
+const scene=new THREE.Scene();
+const cam=new THREE.PerspectiveCamera(30,1,0.01,10);cam.position.set(0,-0.04,0.95);
+scene.add(new THREE.HemisphereLight(0xffffff,0x202020,1.5));
+const key=new THREE.DirectionalLight(0xffffff,2.0);key.position.set(0.6,0.8,1);scene.add(key);
+const rim=new THREE.DirectionalLight(0xff2e4d,1.4);rim.position.set(-1,0.3,-0.6);scene.add(rim);
+const rig=new THREE.Group();scene.add(rig);
+
+/* the lens: x, y in device pixels (bottom-left origin, like gl_FragCoord), radius in device pixels */
+const uLens={value:new THREE.Vector3(-1e4,-1e4,0)};
+let lensR=0,lensTarget=0;const lensPos=new THREE.Vector2(-1e4,-1e4);
+
+let occ=null,colour=null,wire=null,points=null,mode='hover';
+const N=90000;
+
+const pointMat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,depthTest:true,
+ uniforms:{uScatter:{value:0},uTime:{value:0},uSize:{value:1.8*DPR},uLens},
+ vertexShader:`attribute vec3 aNormal;attribute float aIR;attribute float aRand;uniform float uScatter,uTime,uSize;varying float vI;varying float vA;varying float vR;
+ void main(){vec3 p=position;float s=uScatter*uScatter;
+  p+=aNormal*s*(0.05+aRand*0.35)+vec3(sin(aRand*40.+uTime),cos(aRand*31.+uTime*.8),sin(aRand*17.-uTime*.6))*s*0.08;
+  p+=aNormal*0.0012*sin(uTime*2.+aRand*6.2831);
+  vI=aIR;vA=1.-s*.6;vR=clamp(s*aRand*1.5,0.,1.);
+  vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=uSize*(0.7+aIR*0.6)/-mv.z;}`,
+ fragmentShader:`uniform vec3 uLens;varying float vI;varying float vA;varying float vR;
+ void main(){if(distance(gl_FragCoord.xy,uLens.xy)>uLens.z)discard;vec2 d=gl_PointCoord-.5;if(dot(d,d)>.25)discard;
+  vec3 c=vec3(.08+vI*.85);c=mix(c,vec3(1.,.18,.3),vR);gl_FragColor=vec4(c,vA);}`});
+
+function lensify(mat){ // colour surface: cut a hole where the lens is, with a thin Intent-red ring on the face
+  mat.onBeforeCompile=sh=>{sh.uniforms.uLens=uLens;
+    sh.fragmentShader='uniform vec3 uLens;\n'+sh.fragmentShader.replace('#include <dithering_fragment>',
+    `#include <dithering_fragment>
+     float ld=distance(gl_FragCoord.xy,uLens.xy);
+     if(ld<uLens.z)discard;
+     if(uLens.z>1.0&&ld<uLens.z+2.5*${DPR.toFixed(1)})gl_FragColor=vec4(1.,.18,.3,1.);`)};
+  return mat;
+}
+
+function useScene(gltf,name){
+  [occ,colour,wire,points].forEach(o=>o&&rig.remove(o));
+  let mesh=null;gltf.scene.traverse(o=>{if(o.isMesh&&!mesh)mesh=o});
+  if(!mesh){info.textContent='No mesh in that file.';return}
+  mesh.updateWorldMatrix(true,false);
+  const g=mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
+  g.computeBoundingBox();const bb=g.boundingBox,size=new THREE.Vector3();bb.getSize(size);
+  const c=new THREE.Vector3((bb.min.x+bb.max.x)/2,bb.max.y-0.12,(bb.min.z+bb.max.z)/2);g.translate(-c.x,-c.y,-c.z);
+  g.computeBoundingSphere();
+  if(!g.attributes.normal)g.computeVertexNormals();
+  const hasCol=!!g.attributes.color,irAttr=g.attributes._ir;
+  occ=new THREE.Mesh(g,new THREE.MeshBasicMaterial({colorWrite:false,polygonOffset:true,polygonOffsetFactor:2,polygonOffsetUnits:2}));occ.renderOrder=0;
+  const photo=mesh.material&&mesh.material.map?mesh.material.map:null; // the 1080p photo texture, when the scan has one
+  colour=new THREE.Mesh(g,lensify(new THREE.MeshStandardMaterial(photo?{map:photo,roughness:.75,metalness:0}:{vertexColors:hasCol,color:hasCol?0xffffff:0xd9d9d9,roughness:.8,metalness:0})));colour.renderOrder=1;
+  wire=new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:0xffffff,wireframe:true,transparent:true,opacity:.28}));wire.renderOrder=2;
+  // sample points; their brightness comes from the infrared layer (or the colour's brightness without one)
+  const sg=new THREE.BufferGeometry();sg.setAttribute('position',g.attributes.position);sg.setAttribute('normal',g.attributes.normal);sg.setIndex(g.index);
+  const src=irAttr||g.attributes.color;
+  if(src){const n=g.attributes.position.count,arr=new Float32Array(n*3);
+    for(let i=0;i<n;i++){const v=irAttr?src.getX(i):(0.3*src.getX(i)+0.59*src.getY(i)+0.11*src.getZ(i));arr[i*3]=arr[i*3+1]=arr[i*3+2]=v}
+    sg.setAttribute('color',new THREE.BufferAttribute(arr,3))}
+  const s=new MeshSurfaceSampler(new THREE.Mesh(sg)).build();
+  const pos=new Float32Array(N*3),nor=new Float32Array(N*3),ir=new Float32Array(N),rnd=new Float32Array(N);
+  const p=new THREE.Vector3(),n=new THREE.Vector3(),cc=new THREE.Color(0.8,0.8,0.8);
+  for(let i=0;i<N;i++){s.sample(p,n,src?cc:undefined);p.toArray(pos,i*3);n.toArray(nor,i*3);ir[i]=src?cc.r:0.8;rnd[i]=Math.random()}
+  const pg=new THREE.BufferGeometry();pg.setAttribute('position',new THREE.BufferAttribute(pos,3));pg.setAttribute('aNormal',new THREE.BufferAttribute(nor,3));pg.setAttribute('aIR',new THREE.BufferAttribute(ir,1));pg.setAttribute('aRand',new THREE.BufferAttribute(rnd,1));
+  points=new THREE.Points(pg,pointMat);points.renderOrder=3;
+  rig.add(occ,colour,wire,points);setMode(mode);
+  info.innerHTML=`<b>${name}</b> · ${(g.index?g.index.count/3:g.attributes.position.count/3).toLocaleString()} triangles · ${photo?'photo texture':(hasCol?'scan colour':'no colour')} · infrared ${irAttr?'yes':'no (using colour brightness)'} · hover the face`;
+}
+function setMode(m){mode=m;document.querySelectorAll('[data-m]').forEach(b=>b.classList.toggle('on',b.dataset.m===m));
+  if(!colour)return;colour.visible=m==='hover'||m==='colour';wire.visible=m==='wire';points.visible=m==='hover'||m==='points';
+  occ.visible=true}
+document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>setMode(b.dataset.m));
+
+const loader=new GLTFLoader();
+function loadBuffer(buf,name){loader.parse(buf,'',g=>useScene(g,name),e=>info.textContent='Could not read '+name+': '+e.message)}
+function loadUrl(url){return fetch(url).then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()}).then(b=>loadBuffer(b,url))}
+loadUrl('face.glb').catch(()=>loadUrl('demo.glb')).catch(()=>info.innerHTML='Open or drop your <b>face.glb</b> (run view.bat so the page can load it by itself).');
+document.getElementById('file').onchange=e=>{const f=e.target.files[0];if(f)f.arrayBuffer().then(b=>loadBuffer(b,f.name))};
+const drop=document.getElementById('drop');
+addEventListener('dragover',e=>{e.preventDefault();drop.style.display='grid'});
+addEventListener('dragleave',e=>{if(e.target===drop)drop.style.display='none'});
+addEventListener('drop',e=>{e.preventDefault();drop.style.display='none';const f=e.dataTransfer.files[0];if(f)f.arrayBuffer().then(b=>loadBuffer(b,f.name))});
+
+/* mouse: head turns towards it; the lens opens while the pointer is over the face */
+const mouse=new THREE.Vector2(),look=new THREE.Vector2(),ndc=new THREE.Vector2(),ray=new THREE.Raycaster();
+let px=-1e4,py=-1e4,overFace=false;
+addEventListener('pointermove',e=>{mouse.set(e.clientX/innerWidth*2-1,e.clientY/innerHeight*2-1);px=e.clientX;py=e.clientY;
+  if(occ){ndc.set(mouse.x,-mouse.y);ray.setFromCamera(ndc,cam);overFace=ray.intersectObject(occ,false).length>0}});
+addEventListener('pointerleave',()=>{overFace=false});
+const sc=document.getElementById('scatter');let scatter=0;
+addEventListener('wheel',e=>{sc.value=Math.min(1,Math.max(0,+sc.value+e.deltaY*0.0008))},{passive:true});
+function resize(){renderer.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()}
+addEventListener('resize',resize);resize();
+const clock=new THREE.Clock();
+renderer.setAnimationLoop(()=>{
+  const t=clock.getElapsedTime();
+  look.lerp(mouse,0.06);
+  rig.rotation.y=look.x*0.6;rig.rotation.x=look.y*0.3;rig.position.y=Math.sin(t*1.2)*0.003;
+  scatter+=(+sc.value-scatter)*0.08;
+  pointMat.uniforms.uScatter.value=scatter;pointMat.uniforms.uTime.value=t;
+  // lens
+  lensTarget=mode==='points'?1e5:(mode==='hover'&&(overFace||scatter>0.05)?Math.min(innerWidth,innerHeight)*0.17*DPR*(1+scatter*4):0);
+  lensR+=(lensTarget-lensR)*(lensTarget>lensR?0.14:0.1);
+  if(lensPos.x<-1e3)lensPos.set(px*DPR,(innerHeight-py)*DPR);
+  lensPos.lerp(new THREE.Vector2(px*DPR,(innerHeight-py)*DPR),0.25);
+  uLens.value.set(lensPos.x,lensPos.y,mode==='colour'||mode==='wire'?0:lensR);
+  renderer.render(scene,cam);
+});
+</script>
+</body>
+</html>

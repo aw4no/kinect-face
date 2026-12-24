@@ -1,0 +1,6 @@
+numpy>=1.24
+opencv-python>=4.8
+comtypes>=1.2
+open3d>=0.19
+trimesh>=4.0
+xatlas>=0.0.9

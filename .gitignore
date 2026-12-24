@@ -1,0 +1,10 @@
+# your data never goes to GitHub
+scans/
+snaps/
+viewer/face.glb
+*-log.txt
+# local setup
+.venv/
+.update-backup/
+__pycache__/
+*.pyc

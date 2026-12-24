@@ -1,0 +1,4 @@
+# keep Windows line endings in the .bat files exactly as they are
+*.bat -text
+*.glb binary
+*.png binary
