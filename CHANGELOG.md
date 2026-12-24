@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.0 (2026-12-24)
+- The Kinect Face app: one window with your scans (date, head coverage, frames, photos, built or not) and
+  New scan, Build (with a progress bar), View, Export for website, Open folder, Delete, Check setup, Update.
+- Export for website: a folder with face.glb, the <kinect-face> web component, a working example page and
+  instructions. The viewer itself now runs on the same component.
+- setup.bat installs Python 3.12 if it's missing, opens the Kinect SDK download if that's missing, and adds a
+  Kinect Face shortcut (with its own icon) to the desktop and Start menu.
+- Each scan remembers how much of the head it covered.
+- tests/run_tests.py: every check in one command; releases only go out when all pass.
+
 ## 1.1.1 (2026-12-24)
 - "Update available" now shows right after a release (GitHub's raw-file cache could hide it for a few minutes).
 

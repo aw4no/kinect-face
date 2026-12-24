@@ -1,43 +1,59 @@
 # Kinect Face
 
-Scan your head with a Kinect v2 and get a `face.glb` for your website: your face in normal colour that turns to follow the mouse, and wherever the mouse hovers, a lens with a thin red ring shows the Kinect's white infrared point cloud underneath (like Kinect Studio's 3D view). Scroll breaks it into points.
+<img src="docs/icon.png" width="72" align="right">
+
+Scan your head with a Kinect v2 and put it on your website: your face in colour, turning to follow the mouse, and wherever the mouse hovers, a lens with a thin red ring shows the Kinect's white infrared point cloud underneath. Scrolling breaks it into points.
 
 ## What you need
 
 - Kinect v2 + the **Kinect Adapter for Windows** (USB 3.0 + power brick)
-- **Kinect for Windows SDK 2.0** (free, from Microsoft). After installing, check that *Kinect Configuration Verifier* goes green.
-- 64-bit **Python 3.12** (or 3.10/3.11) from python.org, with "Add to PATH" ticked
-- A USB 3 port on an **Intel** (or ASMedia) controller. The desktop is a safer bet than a Ryzen laptop.
+- A Windows PC with a USB 3 port on an **Intel** (or ASMedia) controller. A desktop is a safer bet than a Ryzen laptop.
+- The **Kinect for Windows SDK 2.0** (free; setup opens the download page if it's missing)
+- Python is installed for you by setup if you don't have it.
 
-## Setup (once)
+## Install (once)
 
-On this page click **Code → Download ZIP**, unzip it anywhere (e.g. `C:\Apps\kinect-face`), then double-click **setup.bat**. Then run **check.bat**: it tests Python, the packages, the SDK, the Kinect connection and the depth mapping one by one and saves `check-log.txt`. No Kinect plugged in yet? Run **demo.bat**: it fakes a Kinect spin of a test head and builds it, so you know everything is installed.
+1. On this page click **Code → Download ZIP** and unzip it anywhere, e.g. `C:\Apps\kinect-face`.
+2. Double-click **setup.bat**. It installs Python 3.12 if needed (with winget), checks for the Kinect SDK, installs everything into a private `.venv` folder, and adds a **Kinect Face** shortcut to your desktop and Start menu.
+3. Open **Kinect Face** and click **Check setup**: it tests Python, the packages, the SDK, the Kinect, the depth mapping and body tracking one by one.
+
+No Kinect plugged in yet? **demo.bat** fakes a Kinect scan of a test head and builds it, so you can try everything.
+
+## Using it
+
+![the Kinect Face app](docs/app.png)
 
 ![the scanner while recording](docs/scanner.png)
 
+1. **New scan** opens the scanner. Your head shows bright white (that becomes the model), your shoulders dim (only used to follow the turn). Sit with your **nose 0.60-0.85 m** from the Kinect (about 0.65 m is best; any closer and the Kinect can't see your nose), Kinect at head height, soft even light. When the checklist is all white it says **READY - press R**.
+2. Press **R** and turn slowly, ideally on a spinning chair turned by a friend: ear to ear and back. The **coverage map** fills in as you go: ears at the edges, face in the middle, chin at the bottom, top of the head at the top. A part turns **white** once a sharp, steady photo has seen it head-on; **red** is still needed; the red circle is where the Kinect is looking now. Follow the line under the map (*keep turning this way*, *turn back the other way*, *tilt your head down a little*). **It stops by itself when the map is all white.** R stops early; the gaps stay red.
+3. Back in the app, pick the scan and click **Build** (a minute or two; a progress bar shows how far it is). It opens in your browser when done.
+4. **View** shows it again any time: hover the face for the infrared lens, scroll to scatter, buttons for infrared, wireframe and colour.
+5. **Export for website** makes a folder with `face.glb`, `kinect-face.js`, a working example page and HOW-TO-USE.txt.
+
+## On your website
+
+```html
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+            "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+<script type="module" src="kinect-face.js"></script>
+
+<kinect-face src="face.glb" scatter="scroll" style="display:block;height:100vh"></kinect-face>
+```
+
+Attributes: `mode` = `hover` (default) | `points` | `wire` | `colour`; `scatter` = `0`..`1` or `scroll`; `follow` = `window` (the head follows the mouse anywhere on the page, default) | `element`; `lens` = lens size (default `0.17`). Events: `load`, `error`. It pauses while off screen and respects reduced-motion settings.
+
 ## Updating
 
-The scanner checks GitHub when it starts. When there's a new version it says **Update available - press U**: press U, then start scan.bat again. Or double-click **update.bat** any time. Your scans, photos, `.venv` and `viewer\face.glb` are never touched, new Python packages are installed if needed, and the previous version is kept in `.update-backup\`. If an update fails half way, the previous version is put back automatically. What changed is in [CHANGELOG.md](CHANGELOG.md).
+The app and the scanner check GitHub when they start. When there's a new version the app shows **Update** (or press **U** in the scanner, or run **update.bat**). Your scans, photos, exports and `.venv` are never touched, new packages are installed if needed, the previous version is kept in `.update-backup\`, and if an update fails half way the previous version is put back. What changed: [CHANGELOG.md](CHANGELOG.md).
 
-## Scan
+## What a build makes
 
-1. Double-click **scan.bat**. A preview opens: your **head is bright white** (that becomes the model) and your **shoulders are dim** (only used to follow the turn). It uses the Kinect's body tracking to find you, so a desk or your shoulders being closer can't fool it. The right side shows **what it sees**: a colour close-up of your head with the box that becomes the model, and a checklist (head found by body tracking or fallback, body tracked, distance, head pixels). When everything is white it says **READY - press R**; anything red tells you what to fix (e.g. *not tracked - sit back*). While recording, *TRACKING* says whether it's following you (*lost - slow down* if not), and a red **HEAD LOST** bar shows if it can't find your head.
-2. Sit on a spinning chair with your **nose 0.60-0.85 m** from the Kinect (the checklist measures to your nose, because the Kinect sees nothing closer than 0.5 m and a nose any nearer gets cut off; about 0.65 m is the sweet spot), Kinect at about head height. Even, soft light on your face.
-3. Press **R** and turn slowly (a friend turning the chair is best): ear to ear and back. There's no timer: the scanner tracks your head live and fills in a **coverage map** of your head (ears at the edges, face in the middle, chin at the bottom, top of the head at the top). A part turns **white** once a sharp, steady photo has seen it head-on; **red** parts are still needed, and a red circle shows where the Kinect is looking right now. The line under the map says what to do (*keep turning this way*, *turn back the other way*, *tilt your head down a little* for the top). Frames don't count while you move fast or the photo is blurry. **It stops by itself when the map is all white** and says *SCAN COMPLETE*. You can still press **R** to stop early; it tells you how much was covered and the gaps stay red on the map.
-   It records depth (shape), infrared (the white look) and colour (your normal face) together, plus a full 1080p photo every 3rd frame (about 0.4 MB each) for the texture.
-4. Press **S** any time for a **snap**: one front photo (`color.png`) + a matching depth map (`depth.png`, near = white) + `mask.png`, saved in `snaps\`. That's for the cheaper "2.5D photo" effect.
+In the scan's folder: `face.glb` (60k triangles, 3-4 MB: a **photo texture** painted from the 1080p photos plus `_IR`, infrared brightness per vertex), `face_texture.jpg`, and `face_full.ply` (full detail, for Blender/MeshLab). Scans made before 1.0.0 have no photos and get the scan's own colour instead.
 
-## Build the 3D head
-
-Double-click **build.bat** (it takes the newest scan; 2-5 min). You get, in the scan folder:
-
-- `face.glb` - 60k triangles, about 3-4 MB, ready for the web (also copied to `viewer\`), with two looks: a **photo texture** painted from the 1080p photos taken while scanning (`TEXCOORD_0` + an embedded 2048x2048 JPEG), and `_IR` per vertex (infrared brightness; three.js reads it as `geometry.attributes._ir`). Scans made before 1.0.0 have no photos and get the scan's own colour (`COLOR_0`) instead.
-- `face_texture.jpg` - the texture on its own
-- `face_full.ply` - full detail, for Blender/MeshLab
-
-Then **view.bat** opens the viewer, which is the website effect: **Hover lens** (colour face, infrared points inside the lens), **Infrared** (all points), **Wire**, **Colour**. Move the mouse to turn the head, scroll to scatter. Drop any `.glb` on it.
-
-Options: `build.bat scans\<folder> --tris 40000 --voxel 0.0025 --shoulders --show` (`--shoulders` keeps them in the model)
+Command line (power users): `build.bat scans\<folder> --tris 40000 --voxel 0.0015 --shoulders --show`; `scan.bat`, `view.bat`, `check.bat` and `snap.bat` (one front photo + depth map, for a cheaper 2.5D effect) still work.
 
 ## How it works
 
@@ -89,8 +105,14 @@ The uncovered part is mostly the top of the head and under the chin, which the K
 
 What only the real Kinect can tell: the USB link on your PC, and how well tracking holds on real hair (dark hair reflects little infrared, so it can come out patchy; a light-coloured cap or hairspray helps).
 
+## For developers
+
+`python tests/run_tests.py` runs every check on synthetic Kinect scans with known truth (build accuracy, texture, old scans, live tracking and coverage, the scanner program against a fake Kinect, the updater) and fails if a change makes heads worse. Releases only go out when it passes (13 of 13 for 1.2.0).
+
 ## Troubleshooting
 
 - **"No frames after 10 s"**: adapter light off, or USB controller. Try another USB 3 port, then run Kinect Configuration Verifier.
-- **Lumpy or doubled face**: you turned too fast or moved your head. Slower, and keep still.
-- **Back of the head open**: tracking lost part of the turn (build prints how many degrees it tracked). Do a full turn and a bit more.
+- **Lumpy or doubled face**: you turned too fast or moved your head on your neck. Turn the chair, not your neck, and follow the map.
+- **Nose missing**: you were closer than 0.5 m; wait for NOSE DISTANCE to be white.
+- **Map won't finish the top**: tilt your head down a little while turned to each side, as the guidance says.
+- **Patchy hair**: dark hair reflects little infrared; a light-coloured cap or hairspray helps.

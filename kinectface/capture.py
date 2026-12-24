@@ -6,6 +6,7 @@ Keys in the preview window
   Q/Esc  quit
 """
 import argparse
+import json
 import ctypes
 import os
 import queue
@@ -471,7 +472,16 @@ def main():
         if live is not None:
             live.stop()
             last_cov = live.cov
-        msg = f"{reason} Saved {writer.n} frames to {writer.folder}. Next: run build.bat"
+        try:  # remember how complete this scan was (the app lists it)
+            mp = os.path.join(writer.folder, "scan.json")
+            meta = json.load(open(mp)) if os.path.exists(mp) else {}
+            meta.update(frames=writer.n, coverage=round(last_cov.fraction, 3) if last_cov is not None else None,
+                        complete=bool(last_cov is not None and last_cov.fraction >= 1.0),
+                        seconds=round(time.time() - rec_t0, 1))
+            write_meta(writer.folder, meta)
+        except Exception:
+            pass
+        msg = f"{reason} Saved {writer.n} frames to {writer.folder}. Next: build it in the Kinect Face app"
         print(msg)
         writer = None
         live = None

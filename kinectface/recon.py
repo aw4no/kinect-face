@@ -589,7 +589,7 @@ def main():
     import shutil
     viewer = os.path.join(os.path.dirname(HERE), "viewer", "face.glb")
     shutil.copyfile(os.path.join(folder, "face.glb"), viewer)
-    print("Copied to", viewer, "- run view.bat to look at it.")
+    print("Ready: View it in the Kinect Face app (or view.bat).")
     if a.show:
         o3d.visualization.draw_geometries([small], window_name="Your head", mesh_show_back_face=True)
 

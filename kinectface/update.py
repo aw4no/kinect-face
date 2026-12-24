@@ -20,7 +20,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # folders the update owns (files removed upstream are removed here too); everything else is left alone
 MANAGED_DIRS = ("kinectface", "pykinect2", "tests", "viewer")
 KEEP = {os.path.join("viewer", "face.glb")}  # your own head, copied there by build.bat
-NEVER = ("scans", "snaps", ".venv", ".update-backup", ".git")
+NEVER = ("scans", "snaps", "export", ".venv", ".update-backup", ".git")
 
 
 def local_version():
@@ -135,7 +135,31 @@ def apply(log=print):
         log("New Python packages are needed; installing them ...")
         subprocess.call([sys.executable, "-m", "pip", "install", "-q", "-r", os.path.join(ROOT, "requirements.txt")])
     log(f"Your old version is saved in .update-backup\\{old} in case you ever need it.")
+    ensure_shortcut(log)
     return new
+
+
+def ensure_shortcut(log=print):
+    """Windows: a "Kinect Face" shortcut on the desktop and in the Start menu (setup.bat makes it too; this
+    covers people who came from a version before the app existed)."""
+    if sys.platform != "win32":
+        return
+    pyw = os.path.join(ROOT, ".venv", "Scripts", "pythonw.exe")
+    if not os.path.exists(pyw):
+        return
+    desk = os.path.join(os.path.expanduser("~"), "Desktop", "Kinect Face.lnk")
+    if os.path.exists(desk):
+        return
+    ps = ("$w=New-Object -ComObject WScript.Shell; foreach($d in @([Environment]::GetFolderPath('Desktop'),"
+          "[Environment]::GetFolderPath('Programs'))){$s=$w.CreateShortcut((Join-Path $d 'Kinect Face.lnk'));"
+          f"$s.TargetPath='{pyw}'; $s.Arguments='-m kinectface.app'; $s.WorkingDirectory='{ROOT}';"
+          f"$s.IconLocation='{os.path.join(ROOT, 'viewer', 'icon.ico')}'; $s.Description='Kinect Face'; $s.Save()}}")
+    try:
+        subprocess.call(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps],
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        log('Added a "Kinect Face" shortcut to your desktop and Start menu.')
+    except OSError:
+        pass
 
 
 def _install(src, from_backup=False):
@@ -179,8 +203,8 @@ def main():
     try:
         new = apply()
     except Exception as e:
-        print(f"Update failed: {e}\nNothing was changed. Check your internet connection and try again.")
-        return
+        print(f"Update failed: {e}\nCheck your internet connection and try again.")
+        sys.exit(1)
     if new:
         print("Done. Close this window and start the scanner again to use the new version.")
 

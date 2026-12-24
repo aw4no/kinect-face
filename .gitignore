@@ -8,3 +8,4 @@ viewer/face.glb
 .update-backup/
 __pycache__/
 *.pyc
+export/
