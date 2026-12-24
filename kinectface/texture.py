@@ -134,7 +134,7 @@ def bake(v_world, f, n_world, base_rgb, keyframes, cam, grid, size=2048, max_vie
     smax = max(k["sharp"] for k, _ in scored) or 1.0
     bins = {}
     for kf, yaw in scored:
-        q = kf["sharp"] / smax / (1 + (kf.get("speed", 0) / 1.5) ** 2)
+        q = max(0.05, kf["sharp"] / smax) / (1 + (kf.get("speed", 0) / 1.5) ** 2)  # never zero: soft beats nothing
         kf["quality"] = q
         b = int(np.floor(yaw / 6.0))
         if b not in bins or q > bins[b]["quality"]:

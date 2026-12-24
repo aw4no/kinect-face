@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.0 (2026-12-24)
+- No more timer: the scanner tracks your head live and shows a coverage map of your head (ears, face, chin,
+  top). Parts turn white once a sharp, steady photo has seen them head-on; red parts are still needed.
+- Plain guidance under the map: keep turning, turn back, tilt your head down for the top, and so on.
+- Recording stops by itself when the whole head is covered ("SCAN COMPLETE"). R still stops early and tells
+  you how much was covered.
+- Blurry or fast-moving frames don't count towards coverage.
+- Accuracy ideas measured and the ones that made heads worse left out (see "Accuracy: what was tried" in the
+  README); 1.5 mm voxels are available with --voxel 0.0015.
+
 ## 1.0.0 (2026-12-24)
 - Photo texture: the scanner saves a 1080p colour photo every 3rd frame plus the colour camera's factory
   calibration, and build.bat paints your head with the sharpest, most head-on photo for each spot instead of

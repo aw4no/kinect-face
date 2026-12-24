@@ -69,6 +69,25 @@ def write_meta(folder, meta):
         json.dump(meta, f, indent=2)
 
 
+# ---------------------------------------------------------------- cleaning depth
+def drop_edge_pixels(xyz, gap=0.012):
+    """Remove "flying pixels": at a sudden depth change (outline, ear rims, sides of the nose) a time-of-flight
+    camera mixes the front and back surface and reports a depth in between, floating in the air. A real edge
+    pixel matches one side or the other, so only pixels clearly away from both neighbouring surfaces are dropped."""
+    import cv2
+    z = xyz[..., 2]
+    ok = np.isfinite(z)
+    zf = np.where(ok, z, 0).astype(np.float32)
+    zb = np.where(ok, z, 9.0).astype(np.float32)
+    k3 = np.ones((3, 3), np.uint8)
+    zmax = cv2.dilate(zf, k3)
+    zmin = cv2.erode(zb, k3)
+    flying = ok & ((z - zmin) > gap) & ((zmax - z) > gap)
+    out = xyz.copy()
+    out[flying] = np.nan
+    return out
+
+
 # ---------------------------------------------------------------- finding you (and your head)
 def person_mask(xyz, body=None):
     """Pixels that are you. Uses the Kinect's own body mask when there is one; otherwise the biggest

@@ -13,15 +13,17 @@ Scan your head with a Kinect v2 and get a `face.glb` for your website: your face
 
 On this page click **Code → Download ZIP**, unzip it anywhere (e.g. `C:\Apps\kinect-face`), then double-click **setup.bat**. Then run **check.bat**: it tests Python, the packages, the SDK, the Kinect connection and the depth mapping one by one and saves `check-log.txt`. No Kinect plugged in yet? Run **demo.bat**: it fakes a Kinect spin of a test head and builds it, so you know everything is installed.
 
+![the scanner while recording](docs/scanner.png)
+
 ## Updating
 
 The scanner checks GitHub when it starts. When there's a new version it says **Update available - press U**: press U, then start scan.bat again. Or double-click **update.bat** any time. Your scans, photos, `.venv` and `viewer\face.glb` are never touched, new Python packages are installed if needed, and the previous version is kept in `.update-backup\`. If an update fails half way, the previous version is put back automatically. What changed is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Scan
 
-1. Double-click **scan.bat**. A preview opens: your **head is bright white** (that becomes the model) and your **shoulders are dim** (only used to follow the turn). It uses the Kinect's body tracking to find you, so a desk or your shoulders being closer can't fool it. The right side shows **what it sees**: a colour close-up of your head with the box that becomes the model, and a checklist (head found by body tracking or fallback, body tracked, distance, head pixels). When everything is white it says **READY - press R**; anything red tells you what to fix (e.g. *not tracked - sit back*). While recording it shows how many frames had your head, and a red **HEAD LOST** bar if it loses you.
+1. Double-click **scan.bat**. A preview opens: your **head is bright white** (that becomes the model) and your **shoulders are dim** (only used to follow the turn). It uses the Kinect's body tracking to find you, so a desk or your shoulders being closer can't fool it. The right side shows **what it sees**: a colour close-up of your head with the box that becomes the model, and a checklist (head found by body tracking or fallback, body tracked, distance, head pixels). When everything is white it says **READY - press R**; anything red tells you what to fix (e.g. *not tracked - sit back*). While recording, *TRACKING* says whether it's following you (*lost - slow down* if not), and a red **HEAD LOST** bar shows if it can't find your head.
 2. Sit on a spinning chair with your **nose 0.60-0.85 m** from the Kinect (the checklist measures to your nose, because the Kinect sees nothing closer than 0.5 m and a nose any nearer gets cut off; about 0.65 m is the sweet spot), Kinect at about head height. Even, soft light on your face.
-3. Press **R**, then have a friend turn the chair slowly: from facing the Kinect to one side (it sees your ear), back through the front to the other ear, and back to the front, in about 20 s. The website only turns the head about 35°, so a full 360 isn't needed. **Turn the chair, not your neck**, keep your face still. Press **R** again to stop (it also stops after 40 s).
+3. Press **R** and turn slowly (a friend turning the chair is best): ear to ear and back. There's no timer: the scanner tracks your head live and fills in a **coverage map** of your head (ears at the edges, face in the middle, chin at the bottom, top of the head at the top). A part turns **white** once a sharp, steady photo has seen it head-on; **red** parts are still needed, and a red circle shows where the Kinect is looking right now. The line under the map says what to do (*keep turning this way*, *turn back the other way*, *tilt your head down a little* for the top). Frames don't count while you move fast or the photo is blurry. **It stops by itself when the map is all white** and says *SCAN COMPLETE*. You can still press **R** to stop early; it tells you how much was covered and the gaps stay red on the map.
    It records depth (shape), infrared (the white look) and colour (your normal face) together, plus a full 1080p photo every 3rd frame (about 0.4 MB each) for the texture.
 4. Press **S** any time for a **snap**: one front photo (`color.png`) + a matching depth map (`depth.png`, near = white) + `mask.png`, saved in `snaps\`. That's for the cheaper "2.5D photo" effect.
 
@@ -43,6 +45,18 @@ Options: `build.bat scans\<folder> --tris 40000 --voxel 0.0025 --shoulders --sho
 - `kinectface/recon.py` tracks how you turned with multi-scale **coloured ICP** against the model built so far (colour keeps a round head from sliding), fuses every frame into two 2 mm **TSDF** voxel grids (Open3D), one carrying colour and one infrared, extracts the surface, keeps the biggest piece, smooths it a little, decimates it and writes a GLB with both layers in three.js orientation (y up, face looking at +z).
 - Tracking follows the camera colour, not infrared: the Kinect lights the scene itself, so a cheek darkens as it turns away, and that changing shading made tracking slip after ~45° in tests.
 - `pykinect2/` is the Python 3 / 64-bit fork of Microsoft's PyKinect2 (github.com/tapple/PyKinect2, MIT), bundled so nothing needs patching.
+
+## Accuracy: what was tried
+
+Everything is measured on synthetic Kinect scans with known truth (Kinect-level noise, a wobbly head joint, the head nodding up to 8° on the neck). Baseline: 1.01 mm typical error, 2.80 mm for the worst 5%, 81% of the head within 4 mm.
+
+| idea | result | kept? |
+|---|---|---|
+| drop all depth-edge pixels | 1.25 mm, 72% covered | no |
+| drop only "flying" pixels (depth between both sides) | 1.28 mm; on scans with real flying pixels 1.31 vs 1.06 mm without | no |
+| line every frame up again against the finished head | 1.18 mm (1 round), 1.27 mm (2 rounds) | no |
+| 1.5 mm voxels instead of 2 mm | 0.91 mm typical but 3.14 mm worst 5% | optional: `--voxel 0.0015` |
+| scan until every part is covered by sharp, steady views (1.1.0) | no gaps from rushed or blurry passes, best photos for the texture | yes |
 
 ## Photo texture
 

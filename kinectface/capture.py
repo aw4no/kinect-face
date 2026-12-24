@@ -263,6 +263,64 @@ def draw_box(img, corners_px, scale, colour):
                  (int(pb[0] * scale[0] + scale[2]), int(pb[1] * scale[1] + scale[3])), colour, 1, cv2.LINE_AA)
 
 
+def draw_coverage(panel, x, y, cov, recording, font):
+    """Head map: columns = around your head (ears at the edges, face in the middle), rows = chin (bottom) to
+    top of the head. White = covered, grey = half way, red = still needed, dark = not needed."""
+    from kinectface.live import NEED_HITS, PITCHES, YAWS
+    cw, ch = 17, 13
+    cv2.putText(panel, "HEAD COVERAGE", (x, y + 12), font, 0.5, (140, 140, 140), 1, cv2.LINE_AA)
+    if cov is not None:
+        cv2.putText(panel, f"{cov.fraction * 100:.0f}%", (x + 330, y + 12), font, 0.5, WHITE, 1, cv2.LINE_AA)
+    y0 = y + 22
+    rows, cols = len(PITCHES), len(YAWS)
+    for r_ in range(rows):
+        for c_ in range(cols):
+            px, py = x + c_ * cw, y0 + (rows - 1 - r_) * ch
+            if cov is None:
+                need = abs(YAWS[c_]) <= 95 and -35 <= PITCHES[r_] <= 55
+                colr = (55, 30, 110) if need else (22, 22, 22)
+            elif not cov.need[r_, c_]:
+                colr = (22, 22, 22)
+            elif cov.hits[r_, c_] >= NEED_HITS:
+                colr = (235, 235, 235)
+            elif cov.hits[r_, c_] > 0:
+                colr = (120, 120, 120)
+            else:
+                colr = (55, 30, 110) if not recording else (60, 40, 200)
+            cv2.rectangle(panel, (px, py), (px + cw - 2, py + ch - 2), colr, -1)
+    # where the Kinect is looking right now
+    if cov is not None and cov.view is not None:
+        vy, vp = cov.view
+        cx_ = x + (vy - YAWS[0] + 5) / 10.0 * cw
+        cy_ = y0 + (PITCHES[-1] + 5 - vp) / 10.0 * ch
+        cv2.circle(panel, (int(cx_), int(cy_)), 7, RED, 2, cv2.LINE_AA)
+    yb = y0 + rows * ch + 14
+    cv2.putText(panel, "ear", (x, yb), font, 0.42, (140, 140, 140), 1, cv2.LINE_AA)
+    cv2.putText(panel, "face", (x + cols * cw // 2 - 16, yb), font, 0.42, (140, 140, 140), 1, cv2.LINE_AA)
+    cv2.putText(panel, "ear", (x + cols * cw - 24, yb), font, 0.42, (140, 140, 140), 1, cv2.LINE_AA)
+    return yb + 14
+
+
+def face_sharpness(k, centre):
+    """How sharp the colour camera's view of your face is (variance of the Laplacian on a small crop).
+    Blurry frames (moving too fast, camera hunting focus/exposure) don't count towards coverage."""
+    if centre is None or k.color is None:
+        return 0.0
+    try:
+        cp = k.to_color_px(centre)
+    except Exception:
+        return 0.0
+    if not cp:
+        return 0.0
+    r_ = int(np.clip(0.11 * 1060 / max(centre[2], 0.3), 60, 400))
+    x0, y0 = int(cp[0]) - r_, int(cp[1]) - r_
+    crop = k.color[max(0, y0):max(0, y0 + 2 * r_), max(0, x0):max(0, x0 + 2 * r_), :3]
+    if crop.size < 300:
+        return 0.0
+    g = cv2.cvtColor(cv2.resize(crop, (160, 160), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
+    return float(cv2.Laplacian(g, cv2.CV_32F).var())
+
+
 def preview_image(st, to_depth_px, to_color_px=None, color_bgra=None):
     """Depth view with the head box on the left; colour close-up of your head and a status list on the right.
 
@@ -304,7 +362,7 @@ def preview_image(st, to_depth_px, to_color_px=None, color_bgra=None):
     PW = 420
     panel = np.zeros((DEPTH_H * S, PW, 3), np.uint8)
     cv2.putText(panel, "WHAT IT SEES", (20, 34), font, 0.6, (140, 140, 140), 1, cv2.LINE_AA)
-    crop_box = (20, 50, PW - 40)  # x, y, size
+    crop_box = (PW // 2 - 125, 46, 250)  # x, y, size
     cx0, cy0, cs = crop_box
     cv2.rectangle(panel, (cx0, cy0), (cx0 + cs, cy0 + cs), (40, 40, 40), 1)
     if found and to_color_px is not None and color_bgra is not None:
@@ -325,7 +383,7 @@ def preview_image(st, to_depth_px, to_color_px=None, color_bgra=None):
     elif not found:
         cv2.putText(panel, "no head found", (cx0 + 90, cy0 + cs // 2), font, 0.8, RED, 2, cv2.LINE_AA)
 
-    y = cy0 + cs + 40
+    y = cy0 + cs + 32
     def row(label, value, good):
         nonlocal y
         cv2.putText(panel, label, (20, y), font, 0.55, (140, 140, 140), 1, cv2.LINE_AA)
@@ -348,18 +406,30 @@ def preview_image(st, to_depth_px, to_color_px=None, color_bgra=None):
     hp = int(head_px.sum()) if head_px is not None else 0
     row("HEAD PIXELS", f"{hp:,}", hp > 2500)
     if st["recording"]:
-        row("HEAD IN FRAMES", f"{st['found_pct']:.0f}% of {st['frames']}", st["found_pct"] > 90)
+        lt = st.get("live")
+        row("TRACKING", "following you" if lt is None or lt.ok else "lost - slow down", lt is None or lt.ok)
     ready = (st["source"] == "body" and found and nose is not None and NOSE_MIN <= nose <= NOSE_MAX
              and hp > 2500)
-    y += 6
+    # coverage map of your head: what's been seen by a sharp, steady photo
+    cov = st.get("cov")
+    y = draw_coverage(panel, 20, y + 4, cov, st["recording"], font)
+    if st["recording"] and cov is not None:
+        import textwrap
+        for k_, line in enumerate(textwrap.wrap(cov.advice(), 42)[:2]):
+            cv2.putText(panel, line, (20, y + 4 + 20 * k_), font, 0.52, WHITE, 1, cv2.LINE_AA)
+        y += 34
+    y += 4
     if st["recording"]:
-        label, bg, fg = "RECORDING - R to stop", RED, WHITE
+        pct = f" {cov.fraction * 100:.0f}%" if cov is not None else ""
+        label, bg, fg = f"SCANNING{pct} - R to stop", RED, WHITE
+    elif st.get("complete"):
+        label, bg, fg = "SCAN COMPLETE - run build.bat", WHITE, (0, 0, 0)
     elif ready:
         label, bg, fg = "READY - press R", WHITE, (0, 0, 0)
     else:
         label, bg, fg = "NOT READY", (25, 25, 25), RED
     cv2.rectangle(panel, (20, y), (PW - 20, y + 44), bg, -1)
-    cv2.putText(panel, label, (34, y + 30), font, 0.75, fg, 2, cv2.LINE_AA)
+    cv2.putText(panel, label, (34, y + 30), font, 0.72, fg, 2, cv2.LINE_AA)
     out = np.concatenate([img, panel], 1)
     cv2.putText(out, st["msg"], (20, DEPTH_H * S - 24), font, 0.6, (220, 220, 220), 1, cv2.LINE_AA)
     return out
@@ -369,7 +439,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", default=os.path.join(ROOT, "scans"), help="where spins are saved")
     ap.add_argument("--snaps", default=os.path.join(ROOT, "snaps"), help="where snaps are saved")
-    ap.add_argument("--seconds", type=float, default=40, help="auto-stop a recording after this long")
+    ap.add_argument("--seconds", type=float, default=240,
+                    help="safety limit only: a recording normally stops by itself when your head is fully covered")
     ap.add_argument("--snap", action="store_true", help="take one snap and exit")
     args = ap.parse_args()
 
@@ -389,6 +460,21 @@ def main():
     cv2.namedWindow(win)
     writer, rec_t0, last_save = None, 0.0, 0.0
     rec_total = rec_found = 0
+    live = None          # live head tracker + coverage map while recording
+    last_cov = None      # the finished map stays on screen after a scan
+    complete = False
+
+    def finish(reason):
+        nonlocal writer, live, last_cov, msg
+        writer.q.put(None)
+        writer.join()
+        if live is not None:
+            live.stop()
+            last_cov = live.cov
+        msg = f"{reason} Saved {writer.n} frames to {writer.folder}. Next: run build.bat"
+        print(msg)
+        writer = None
+        live = None
     msg = "R = record spin   S = snap photo   Q = quit"
     from kinectface import update
     upd = {}
@@ -412,6 +498,8 @@ def main():
                 x = xyz.copy()
                 x[~person] = np.nan  # keep all of you; build.bat decides what is head
                 rgb = k.depth_colors(depth, k.color)
+                if live is not None:  # how sharp is the colour camera's view of your face right now?
+                    live.push(xyz, rgb, body, joint, face_sharpness(k, centre))
                 photo = calib = None
                 if rec_total % PHOTO_EVERY == 0:
                     photo = np.ascontiguousarray(k.color[:, :, :3]).copy()  # BGRA -> BGR
@@ -427,12 +515,11 @@ def main():
                     rec_found += centre is not None
                 except queue.Full:
                     pass
-            if now - rec_t0 > args.seconds:
-                writer.q.put(None)
-                writer.join()
-                msg = f"Saved {writer.n} frames to {writer.folder}. Next: run build.bat"
-                print(msg)
-                writer = None
+            if live is not None and live.cov.fraction >= 1.0:
+                complete = True
+                finish("Scan complete: every part of your head was seen by a sharp photo.")
+            elif now - rec_t0 > args.seconds:
+                finish(f"Stopped after {args.seconds:.0f} s (safety limit) - check the map for gaps.")
         n = writer.n + writer.q.qsize() if writer else 0
         head_px = np.zeros_like(mask)
         if centre is not None:
@@ -441,7 +528,8 @@ def main():
             head_px[mask] = hb
         nose = float(np.percentile(xyz[head_px][:, 2], 1)) if head_px.sum() > 300 else None
         st = dict(depth=depth, mask=mask, head_px=head_px, centre=centre, source=source, body=body is not None, nose=nose,
-                  recording=writer is not None, frames=n, found_pct=100.0 * rec_found / max(1, rec_total), msg=msg)
+                  recording=writer is not None, frames=n, found_pct=100.0 * rec_found / max(1, rec_total), msg=msg,
+                  live=live, cov=live.cov if live is not None else last_cov, complete=complete and writer is None)
         cv2.imshow(win, preview_image(st, k.to_depth_px, k.to_color_px, k.color))
         key = cv2.waitKey(1) & 0xFF
         if key in (ord("q"), 27):
@@ -463,11 +551,9 @@ def main():
             msg = f"Snap saved: {f}" if f else "Snap failed: nobody in range"
         if key == ord("r"):
             if writer:
-                writer.q.put(None)
-                writer.join()
-                msg = f"Saved {writer.n} frames to {writer.folder}. Next: run build.bat"
-                print(msg)
-                writer = None
+                cov = live.cov if live is not None else None
+                gaps = f" (head {cov.fraction * 100:.0f}% covered - gaps stay red on the map)" if cov else ""
+                finish(f"Stopped by you{gaps}.")
             else:
                 folder = os.path.join(args.out, stamp())
                 os.makedirs(folder, exist_ok=True)
@@ -478,11 +564,14 @@ def main():
                 writer.start()
                 rec_t0 = last_save = time.time()
                 rec_total = rec_found = 0
-                msg = "Recording: turn ear to ear and back, slowly (~20 s). R to stop."
+                complete = False
+                from kinectface.live import LiveTracker
+                live = LiveTracker(fit_projection(proj_src))
+                live.start()
+                msg = "Turn slowly ear to ear. It stops by itself when the map is all white."
                 print("Recording to", folder)
     if writer:
-        writer.q.put(None)
-        writer.join()
+        finish("Stopped.")
     k.close()
     cv2.destroyAllWindows()
 

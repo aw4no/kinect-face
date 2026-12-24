@@ -23,7 +23,7 @@ def main(folder):
     if os.environ.get("REUSE") and os.path.exists(cache):
         full = o3d.io.read_triangle_mesh(os.path.join(folder, "face_full.ply")); small = full; info = pickle.load(open(cache, "rb"))
     else:
-        full, small, info = reconstruct(folder, log=lambda s: print(s, flush=True))
+        full, small, info = reconstruct(folder, voxel=float(os.environ.get('KF_VOXEL', 0.002)), log=lambda s: print(s, flush=True))
         pickle.dump(info, open(cache, "wb"))
     gt = o3d.io.read_triangle_mesh(os.path.join(folder, "gt.ply"))
     R, c = info["R"], info["center"]

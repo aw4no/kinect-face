@@ -126,6 +126,8 @@ def main():
     ap.add_argument("--nobody", action="store_true", help="no Kinect body tracking (tests the fallback)")
     ap.add_argument("--neck", type=float, default=0, help="degrees the head moves on the neck (nods/turns) while scanning")
     ap.add_argument("--jitter", type=float, default=0.01, help="head-joint jitter in metres (real Kinect: 1-3 cm)")
+    ap.add_argument("--mixed", action="store_true", help="add time-of-flight mixed pixels at depth edges")
+    ap.add_argument("--pitch", type=float, default=3, help="degrees of forward/back tilt while turning")
     ap.add_argument("--photos", type=int, default=3, help="save a 1080p colour photo every N frames (0 = none)")
     ap.add_argument("--sway", type=float, default=0, help="degrees: turn back and forth (+-sway) instead of a full turn")
     a = ap.parse_args()
@@ -147,13 +149,14 @@ def main():
     Xc[:, :2] *= Xc[:, 2:3]
     np.savez(os.path.join(a.out, "calib.npz"), X=Xc, uv=cc_project(Xc))
     crays = cc_rays() if a.photos else None
+    truth = []
     for i in range(n):
         t = i / a.fps
         if a.sway:
             th = np.radians(a.sway * np.sin(2 * np.pi * t / a.seconds) + 4 * np.sin(t * 1.3))
         else:
             th = np.radians(a.turn * t / a.seconds + 4 * np.sin(t * 1.3))
-        tilt = np.radians(3 * np.sin(t * 0.7))
+        tilt = np.radians(a.pitch * np.sin(t * (0.7 if a.pitch <= 3 else 0.45)))
         Ry = np.array([[np.cos(th), 0, np.sin(th)], [0, 1, 0], [-np.sin(th), 0, np.cos(th)]])
         Rx = np.array([[1, 0, 0], [0, np.cos(tilt), -np.sin(tilt)], [0, np.sin(tilt), np.cos(tilt)]])
         R = Rx @ Ry
@@ -189,6 +192,15 @@ def main():
         pts += dn * rng.normal(0, a.noise * (pts[:, 2:3] / 0.8) ** 2, (len(pts), 1))
         fly = rng.random(len(pts)) < 0.004
         pts[fly] += dn[fly] * rng.normal(0, 0.03, (fly.sum(), 1))
+        if a.mixed:  # time-of-flight "mixed pixels": at a depth step the pixel reports somewhere in between
+            zz = np.where(np.isfinite(dist), dist, 9.0).reshape(DEPTH_H, DEPTH_W)
+            zmax = np.maximum.reduce([np.roll(zz, s_, ax) for s_ in (-1, 0, 1) for ax in (0, 1)])
+            zmin = np.minimum.reduce([np.roll(zz, s_, ax) for s_ in (-1, 0, 1) for ax in (0, 1)])
+            edge = ((zmax - zmin) > 0.03).ravel() & np.isfinite(dist) & (zmax.ravel() < 5)
+            mix = edge & (rng.random(len(pts)) < 0.6)
+            frac = rng.uniform(0.15, 0.85, mix.sum())
+            target = zmin.ravel()[mix] + frac * (zmax.ravel()[mix] - zmin.ravel()[mix])
+            pts[mix] = dn[mix] * target[:, None]
         col = np.zeros((len(pts), 3), np.uint8)
         col[ok] = 140
         on = ok & (gid == mid)
@@ -229,10 +241,13 @@ def main():
             img *= 1 + 0.06 * np.sin(i * 0.7)  # auto-exposure flicker between photos
             img = np.clip(img + rng.normal(0, 3, img.shape), 0, 255).astype(np.uint8).reshape(1080, 1920, 3)
             cv2.imwrite(os.path.join(a.out, f"color_{i:05d}.jpg"), img[:, :, ::-1], [cv2.IMWRITE_JPEG_QUALITY, 92])
+        truth.append(dict(i=i, yaw=float(np.degrees(th)), pitch=float(np.degrees(tilt))))
         save_frame(os.path.join(a.out, f"frame_{i:05d}.npz"), pts.reshape(DEPTH_H, DEPTH_W, 3), t,
                    rgb=col.reshape(DEPTH_H, DEPTH_W, 3), ir=ir.reshape(DEPTH_H, DEPTH_W).astype(np.uint16),
                    body=body, head=head)
     write_meta(a.out, dict(device="synthetic", fps=a.fps))
+    import json
+    json.dump(truth, open(os.path.join(a.out, "truth.json"), "w"))
     print(f"wrote {n} frames to {a.out}")
 
 
