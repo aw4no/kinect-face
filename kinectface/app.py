@@ -383,14 +383,18 @@ class App(tk.Tk):
         if not i:
             return
         self._run([console_python(), "-m", "kinectface.recon", i["folder"]], f"Building {i['when']}",
-                  on_done=lambda ok: ok and self.do_view(), progress=True)
+                  on_done=lambda ok: ok and self.do_view(i), progress=True)
 
-    def do_view(self):
-        i = self._sel()
-        if not i or not i["built"]:
+    def do_view(self, i=None):
+        # the scan that was just built, else the selected one, else the newest built one
+        i = i or self._sel() or next((s_ for s_ in list_scans() if s_.get("built")), None)
+        if not i or not os.path.exists(os.path.join(i["folder"], "face.glb")):
             return
         port = server_port()
-        webbrowser.open(f"http://127.0.0.1:{port}/viewer/index.html?src=/scans/{i['name']}/face.glb&t={int(time.time())}")
+        # the model's own address changes with every build, so the browser can never show an older copy
+        v = int(os.path.getmtime(os.path.join(i["folder"], "face.glb")))
+        webbrowser.open(f"http://127.0.0.1:{port}/viewer/index.html?src=/scans/{i['name']}/face.glb%3Fv%3D{v}"
+                        f"&t={int(time.time())}")
         self.say(f"Opened {i['when']} in your browser. Hover the face; scroll to scatter.")
 
     def do_export(self):

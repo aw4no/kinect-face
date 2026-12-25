@@ -126,6 +126,8 @@ def main():
     ap.add_argument("--nobody", action="store_true", help="no Kinect body tracking (tests the fallback)")
     ap.add_argument("--neck", type=float, default=0, help="degrees the head moves on the neck (nods/turns) while scanning")
     ap.add_argument("--jitter", type=float, default=0.01, help="head-joint jitter in metres (real Kinect: 1-3 cm)")
+    ap.add_argument("--hairnoise", type=float, default=0.008, help="noise on the hair pixels that do come back (m)")
+    ap.add_argument("--hairspike", type=float, default=0.0, help="fraction of hair pixels that are 1-3 cm off")
     ap.add_argument("--hair", type=float, default=0, help="black hair: fraction of hair pixels with no depth (e.g. 0.7)")
     ap.add_argument("--lag", type=float, default=0, help="seconds between the depth frame and its colour photo (e.g. 0.03)")
     ap.add_argument("--mixed", action="store_true", help="add time-of-flight mixed pixels at depth edges")
@@ -237,7 +239,10 @@ def main():
             dark[on] = col[on].astype(np.float32).mean(1) < 75
             drop = dark & (rng.random(len(pts)) < a.hair)
             noisy = dark & ~drop
-            pts[noisy] += dn[noisy] * rng.normal(0, 0.008, (noisy.sum(), 1))
+            pts[noisy] += dn[noisy] * rng.normal(0, a.hairnoise, (noisy.sum(), 1))
+            # and some come back a centimetre or more off (light bouncing around inside the hair): spikes
+            spike = noisy & (rng.random(len(pts)) < a.hairspike)
+            pts[spike] += dn[spike] * rng.uniform(-0.03, 0.01, (spike.sum(), 1))
             ok = ok & ~drop
             on = on & ~drop
             ir[drop] = 0

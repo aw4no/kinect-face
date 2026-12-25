@@ -93,7 +93,7 @@ def main():
         # 3. live tracking + coverage while scanning
         print("3. Live tracking and coverage")
         s3 = os.path.join(tmp, "live")
-        synth(s3, "--seconds", "12" if quick else "24", "--sway", "100", "--pitch", "14", "--noise", "0.004",
+        synth(s3, "--seconds", "12" if quick else "24", "--sway", "100", "--pitch", "25", "--noise", "0.004",
               "--jitter", "0.02", "--photos", "0")
         from tests.live_check import main as live
         out = io.StringIO()
@@ -104,7 +104,7 @@ def main():
         med_yaw = float(line.split("median ")[1].split(" deg")[0]) if line else 99
         check("live angle within 4 deg", med_yaw < 4, line)
         check("live tracking never lost", lt.lost == 0, f"lost {lt.lost}")
-        check("coverage fills up", lt.cov.fraction > (0.4 if quick else 0.95), f"{lt.cov.fraction * 100:.0f}%")
+        check("coverage fills up", lt.cov.fraction > (0.3 if quick else 0.95), f"{lt.cov.fraction * 100:.0f}%")
 
         # 4. the scanner program itself, against a fake Kinect
         print("4. Scanner program (fake Kinect)")

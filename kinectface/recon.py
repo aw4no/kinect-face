@@ -590,6 +590,23 @@ def main():
         if not subs:
             raise SystemExit("No scans yet. Run scan.bat and record a spin first.")
         folder = os.path.join(root, subs[-1])
+    # everything printed also goes to build-log.txt in the scan folder (send that file when asking for help)
+    class Tee:
+        def __init__(self, *streams):
+            self.streams = streams
+
+        def write(self, t):
+            for st in self.streams:
+                try:
+                    st.write(t if st is sys.__stdout__ or st is sys.stdout or "\r" not in t else t.replace("\r", "\n"))
+                    st.flush()
+                except Exception:
+                    pass
+
+        def flush(self):
+            pass
+    logf = open(os.path.join(folder, "build-log.txt"), "w", encoding="utf-8")
+    sys.stdout = Tee(sys.stdout, logf)
     from kinectface import update
     v = update.check(timeout=2)
     if v:

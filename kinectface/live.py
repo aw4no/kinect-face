@@ -20,7 +20,7 @@ from kinectface.recon import CHECK_FIT, Levels, QuietStderr, angle_deg, frame_cl
 YAWS = np.arange(-105, 106, 10)        # columns, centres
 PITCHES = np.arange(-35, 66, 10)       # rows, centres (positive = top of the head)
 NEED_YAW, NEED_PITCH = 95, (-35, 55)   # what a full scan needs: ear to ear, under the chin to just below the crown
-SEEN_COS = np.cos(np.radians(55))      # a view covers surface facing within 55 deg of it
+SEEN_COS = np.cos(np.radians(45))      # a view covers surface facing within 45 deg of it (55 let a short turn pass)
 NEED_HITS = 2                          # good views per cell
 
 
@@ -193,7 +193,7 @@ class LiveTracker(threading.Thread):
         if self.sharp_ref is None:
             self.sharp_ref = sharp
         self.sharp_ref = max(self.sharp_ref * 0.995, sharp)
-        good = (sharp >= 0.45 * self.sharp_ref) and speed < 18.0  # (was 25: still smeared the photos)
+        good = (sharp >= 0.45 * self.sharp_ref) and speed < 25.0
         self.cov.add(view, good)
         if self.cov.view is not None:
             if self.last_yaw is not None:

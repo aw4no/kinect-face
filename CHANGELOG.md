@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.2 (2026-12-25)
+- View always opens the build you just made (the browser could show an older copy of face.glb).
+- Every build saves build-log.txt in its scan folder.
+- The coverage map is stricter: a view now counts for surface within 45 deg of it (was 55), so a short turn
+  (about 135 deg) can't finish a scan any more. Turn further to each side and tilt down for the top of the head.
+- Tests: fake scans can now have rough black hair (--hairnoise, --hairspike).
+
 ## 1.3.1 (2026-12-25)
 - More accurate head shape: the filled-in surface from 1.3.0 is now put back onto the measured surface
   wherever there is one, so only real gaps are made up. Hair scan: worst 5% 7.2 -> 6.7 mm, hair within 4 mm
