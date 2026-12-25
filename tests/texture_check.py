@@ -85,7 +85,20 @@ def main(folder, out):
 
     for name, img in (("old per-point colour", old), ("photo texture", new)):
         err = np.abs(img[m] - truth[m]).mean() * 255
-        print(f"{name:22s} colour error {err:5.1f} /255   fine detail {detail_energy(img) / detail_energy(truth) * 100:4.0f}% of the truth")
+        # the same, but each 40x40 patch may slide up to 3 px first: a 3 mm checker that sits a fraction of a
+        # millimetre off looks "wrong" above even when it is perfectly sharp; this one only counts blur/ghosting
+        errs = []
+        for y0 in range(0, H - 40, 40):
+            for x0 in range(0, W - 40, 40):
+                mm = m[y0:y0 + 40, x0:x0 + 40]
+                if mm.mean() < 0.9:
+                    continue
+                t_ = truth[y0:y0 + 40, x0:x0 + 40]
+                errs.append(min(np.abs(img[y0 + dy:y0 + dy + 40, x0 + dx:x0 + dx + 40] - t_).mean()
+                                for dy in range(-3, 4) for dx in range(-3, 4)
+                                if 0 <= y0 + dy and y0 + dy + 40 <= H and 0 <= x0 + dx and x0 + dx + 40 <= W))
+        print(f"{name:22s} colour error {err:5.1f} /255   allowing a tiny slide {np.mean(errs) * 255:5.1f} /255   "
+              f"fine detail {detail_energy(img) / detail_energy(truth) * 100:4.0f}% of the truth")
     strip = np.concatenate([truth, old, new], 1)
     strip = (np.clip(strip[::-1], 0, 1) * 255).astype(np.uint8)  # Open3D's pinhole rays come out upside down
     for k, lab in enumerate(("truth", "old: per-point colour", "new: photo texture")):

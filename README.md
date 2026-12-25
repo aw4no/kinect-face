@@ -73,6 +73,8 @@ Everything is measured on synthetic Kinect scans with known truth (Kinect-level 
 | line every frame up again against the finished head | 1.18 mm (1 round), 1.27 mm (2 rounds) | no |
 | 1.5 mm voxels instead of 2 mm | 0.91 mm typical but 3.14 mm worst 5% | optional: `--voxel 0.0015` |
 | scan until every part is covered by sharp, steady views (1.1.0) | no gaps from rushed or blurry passes, best photos for the texture | yes |
+| black hair (70% of hair depth missing): fill with a smooth closed surface, trim with the room depth seen behind the head, smooth the hair only (1.3.0) | hair within 4 mm: 74% -> 96% | yes |
+| move each photo to the moment it was really taken (colour camera delay, estimated per scan) | found the delay (30 ms for a true 33 ms), texture not measurably better | no |
 
 ## Photo texture
 
@@ -115,4 +117,5 @@ What only the real Kinect can tell: the USB link on your PC, and how well tracki
 - **Lumpy or doubled face**: you turned too fast or moved your head on your neck. Turn the chair, not your neck, and follow the map.
 - **Nose missing**: you were closer than 0.5 m; wait for NOSE DISTANCE to be white.
 - **Map won't finish the top**: tilt your head down a little while turned to each side, as the guidance says.
-- **Patchy hair**: dark hair reflects little infrared; a light-coloured cap or hairspray helps.
+- **Patchy hair**: dark hair reflects little infrared. Since 1.3.0 the build fills and trims it (rescan once after updating so the scan has the room depth it needs). Still lumpy? A light-coloured cap or a little dry shampoo/hairspray helps.
+- **Blurry texture**: light your face from the front (the checklist's LIGHT line turns red when the room is too dark: the colour camera then halves its frame rate and every photo smears), and pause for a moment at each angle (SPEED line).

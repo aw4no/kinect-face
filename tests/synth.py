@@ -126,6 +126,8 @@ def main():
     ap.add_argument("--nobody", action="store_true", help="no Kinect body tracking (tests the fallback)")
     ap.add_argument("--neck", type=float, default=0, help="degrees the head moves on the neck (nods/turns) while scanning")
     ap.add_argument("--jitter", type=float, default=0.01, help="head-joint jitter in metres (real Kinect: 1-3 cm)")
+    ap.add_argument("--hair", type=float, default=0, help="black hair: fraction of hair pixels with no depth (e.g. 0.7)")
+    ap.add_argument("--lag", type=float, default=0, help="seconds between the depth frame and its colour photo (e.g. 0.03)")
     ap.add_argument("--mixed", action="store_true", help="add time-of-flight mixed pixels at depth edges")
     ap.add_argument("--pitch", type=float, default=3, help="degrees of forward/back tilt while turning")
     ap.add_argument("--photos", type=int, default=3, help="save a 1080p colour photo every N frames (0 = none)")
@@ -150,8 +152,7 @@ def main():
     np.savez(os.path.join(a.out, "calib.npz"), X=Xc, uv=cc_project(Xc))
     crays = cc_rays() if a.photos else None
     truth = []
-    for i in range(n):
-        t = i / a.fps
+    def pose_verts(t):
         if a.sway:
             th = np.radians(a.sway * np.sin(2 * np.pi * t / a.seconds) + 4 * np.sin(t * 1.3))
         else:
@@ -169,7 +170,21 @@ def main():
             piv = np.array([0, -0.09, 0.01])
             local = pv.copy()
             local[is_head] = (pv[is_head] - piv) @ (Hx @ Hy).T + piv
-        verts = local @ R.T + centre + wobble
+        return local @ R.T + centre + wobble, th, tilt, wobble
+
+    def make_scene(verts):
+        sc = o3d.t.geometry.RaycastingScene()
+        m_id = sc.add_triangles(o3d.t.geometry.TriangleMesh(
+            o3d.core.Tensor(verts.astype(np.float32)), o3d.core.Tensor(pf.astype(np.int32))))
+        sc.add_triangles(o3d.t.geometry.TriangleMesh.from_legacy(
+            o3d.geometry.TriangleMesh.create_box(4, 3, 0.01).translate((-2, -1.5, 2.4))))
+        sc.add_triangles(o3d.t.geometry.TriangleMesh.from_legacy(
+            o3d.geometry.TriangleMesh.create_box(1.0, 0.06, 0.25).translate((-0.5, -0.36, 0.40))))
+        return sc, m_id
+
+    for i in range(n):
+        t = i / a.fps
+        verts, th, tilt, wobble = pose_verts(t)
         scene = o3d.t.geometry.RaycastingScene()
         mid = scene.add_triangles(o3d.t.geometry.TriangleMesh(
             o3d.core.Tensor(verts.astype(np.float32)), o3d.core.Tensor(pf.astype(np.int32))))
@@ -217,18 +232,28 @@ def main():
         ir = 9000 + 52000 * alb * cosang * (0.75 / np.maximum(dist, 0.3)) ** 2
         ir = np.clip(ir * rng.normal(1, 0.03, len(ir)), 0, 65535)
         ir[~ok] = 0
+        if a.hair:  # black hair reflects little infrared: many pixels come back empty, the rest noisy
+            dark = on.copy()
+            dark[on] = col[on].astype(np.float32).mean(1) < 75
+            drop = dark & (rng.random(len(pts)) < a.hair)
+            noisy = dark & ~drop
+            pts[noisy] += dn[noisy] * rng.normal(0, 0.008, (noisy.sum(), 1))
+            ok = ok & ~drop
+            on = on & ~drop
+            ir[drop] = 0
         pts[~ok] = np.nan
         body = None if a.nobody else (on & ok).reshape(DEPTH_H, DEPTH_W)
         head = None if a.nobody else centre + wobble + rng.normal(0, a.jitter, 3)  # Kinect head joint jitter
         if a.photos and i % a.photos == 0:  # 1080p colour photo from the colour camera
             org = np.tile(CC["c"], (len(crays), 1))
-            h2 = scene.cast_rays(o3d.core.Tensor(np.concatenate([org, crays], 1).astype(np.float32)))
+            pscene, pmid = (scene, mid) if not a.lag else make_scene(pose_verts(t - a.lag)[0])
+            h2 = pscene.cast_rays(o3d.core.Tensor(np.concatenate([org, crays], 1).astype(np.float32)))
             t2 = h2["t_hit"].numpy()
             g2 = h2["geometry_ids"].numpy()
             p2 = h2["primitive_ids"].numpy()
             uv2 = h2["primitive_uvs"].numpy()
             img = np.full((len(crays), 3), 120.0)
-            on2 = np.isfinite(t2) & (g2 == mid)
+            on2 = np.isfinite(t2) & (g2 == pmid)
             tri2 = pf[p2[on2]]
             a1, a2 = uv2[on2, 0:1], uv2[on2, 1:2]
             c2 = pc[tri2[:, 0]] * (1 - a1 - a2) + pc[tri2[:, 1]] * a1 + pc[tri2[:, 2]] * a2
@@ -244,7 +269,8 @@ def main():
         truth.append(dict(i=i, yaw=float(np.degrees(th)), pitch=float(np.degrees(tilt))))
         save_frame(os.path.join(a.out, f"frame_{i:05d}.npz"), pts.reshape(DEPTH_H, DEPTH_W, 3), t,
                    rgb=col.reshape(DEPTH_H, DEPTH_W, 3), ir=ir.reshape(DEPTH_H, DEPTH_W).astype(np.uint16),
-                   body=body, head=head)
+                   body=body, head=head,
+                   depth=np.where(ok, np.clip(np.nan_to_num(pts[:, 2]) * 1000, 0, 65535), 0).reshape(DEPTH_H, DEPTH_W).astype(np.uint16))
     write_meta(a.out, dict(device="synthetic", fps=a.fps))
     import json
     json.dump(truth, open(os.path.join(a.out, "truth.json"), "w"))

@@ -134,7 +134,9 @@ def yaw_deg(T):
 
 
 def reconstruct(folder, voxel=0.002, tris=60000, step=None, texture="auto", shoulders=False, texture_size=2048,
-                log=print):
+                log=print, hair=None):
+    if hair is None:
+        hair = os.environ.get("KF_HAIR", "1") != "0"
     paths = list_frames(folder)
     if len(paths) < 10:
         raise SystemExit(f"Only {len(paths)} frames in {folder}; record a spin first.")
@@ -333,6 +335,14 @@ def reconstruct(folder, voxel=0.002, tris=60000, step=None, texture="auto", shou
     if not shoulders:  # keep the head and a bit of neck; tracking needed the shoulders, the website doesn't
         vk = np.asarray(mesh.vertices) @ D.T  # o-frame -> Kinect space (same frame as head0)
         mesh.remove_vertices_by_mask(~head_box(vk, head0))
+    if hair and not shoulders:
+        from kinectface.hair import complete_head
+        by_num_d = {int(os.path.basename(q)[6:11]): q for q in paths}
+        dnums = sorted(head_poses)[:: max(1, len(head_poses) // 60)]
+        depths = {n_: load_frame(by_num_d[n_])["depth"] for n_ in dnums if n_ in by_num_d}
+        done = complete_head(vol, head0, D, {n_: head_poses[n_] for n_ in depths}, depths, grid, log=log)
+        if done is not None:
+            mesh = done
     mesh = clean(mesh)
     # level the head using the floor the Kinect saw, if it saw one
     Rup = np.eye(3)

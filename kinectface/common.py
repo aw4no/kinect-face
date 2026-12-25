@@ -16,7 +16,7 @@ DEPTH_W, DEPTH_H = 512, 424
 
 
 # ---------------------------------------------------------------- frame files
-def save_frame(path, xyz_m, t, rgb=None, ir=None, body=None, head=None):
+def save_frame(path, xyz_m, t, rgb=None, ir=None, body=None, head=None, depth=None):
     """xyz in metres (NaN = no data); rgb uint8 (H,W,3) optional; ir uint16 (H,W) optional."""
     xyz = np.nan_to_num(xyz_m, nan=0.0, posinf=0.0, neginf=0.0)
     xyz_mm = np.clip(np.round(xyz * 1000.0), -32000, 32000).astype(np.int16)
@@ -31,6 +31,8 @@ def save_frame(path, xyz_m, t, rgb=None, ir=None, body=None, head=None):
         extra["body"] = body.astype(bool)
     if head is not None:
         extra["head"] = np.asarray(head, np.float32)
+    if depth is not None:  # the whole raw depth image (mm), background too: where the Kinect saw past you
+        extra["depth"] = np.asarray(depth, np.uint16)
     np.savez_compressed(path, xyz_mm=xyz_mm, t=np.float64(t), **extra)
 
 
@@ -42,7 +44,8 @@ def load_frame(path):
                    rgb=f["rgb"] if "rgb" in f.files else None,
                    ir=f["ir"] if "ir" in f.files else None,
                    body=f["body"] if "body" in f.files else None,
-                   head=f["head"].astype(np.float64) if "head" in f.files else None)
+                   head=f["head"].astype(np.float64) if "head" in f.files else None,
+                   depth=f["depth"] if "depth" in f.files else None)
     xyz[xyz[..., 2] == 0] = np.nan
     return out
 

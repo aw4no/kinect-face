@@ -147,11 +147,18 @@ def bake(v_world, f, n_world, base_rgb, keyframes, cam, grid, size=2048, max_vie
     seen_any = np.zeros(len(P), bool)
     cam_c = colorcam.centre(cam)
     samples = []
-    for kf in views:
-        img = cv2.cvtColor(cv2.imread(kf["image"], cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGB)
+    imgs = {}
+
+    def project(kf, sub=None):
+        """Texels this photo sees well: (texel ids, photo pixel, weight, colour)."""
+        if id(kf) not in imgs:
+            imgs[id(kf)] = cv2.cvtColor(cv2.imread(kf["image"], cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGB)
+        img = imgs[id(kf)]
+        Ps = P if sub is None else P[sub]
+        Ns = Nn if sub is None else Nn[sub]
         Rinv = np.linalg.inv(kf["pose"])
-        po = P @ Rinv[:3, :3].T + Rinv[:3, 3]          # texel in this frame's o-frame
-        no = Nn @ Rinv[:3, :3].T
+        po = Ps @ Rinv[:3, :3].T + Rinv[:3, 3]          # texel in this frame's o-frame (the depth picture)
+        no = Ns @ Rinv[:3, :3].T
         pk = po * [grid.sx, grid.sy, 1]                 # Kinect camera space
         nk = no * [grid.sx, grid.sy, 1]
         view = cam_c - pk
@@ -159,45 +166,54 @@ def bake(v_world, f, n_world, base_rgb, keyframes, cam, grid, size=2048, max_vie
         cos = (nk * view).sum(1) / dist
         cand = cos > 0.30
         if not cand.any():
-            continue
+            return None
         # hidden? compare with the depth the Kinect measured at this moment (in the depth camera's pixels)
         z = po[cand, 2]
         u = np.round(grid.cx + grid.f * po[cand, 0] / z).astype(np.int64)
         v = np.round(grid.cy + grid.f * po[cand, 1] / z).astype(np.int64)
         inside = (u >= 1) & (u < grid.w - 1) & (v >= 1) & (v < grid.h - 1)
         vis = np.zeros(cand.sum(), bool)
-        d16 = kf["depth"]
-        d16 = np.where(d16 > 0, d16, cv2.medianBlur(d16, 5))  # close the pinholes between depth pixels
-        D = d16.astype(np.float32) / 1000.0
-        D[D == 0] = np.inf
-        Dmin = cv2.erode(D, np.ones((3, 3), np.uint8))  # nearest measured surface around the pixel
-        zi = Dmin[v[inside], u[inside]]
-        # stay a few pixels inside your outline: the colour camera sits 5 cm to the side, so right at the edge
-        # it can see past you (that's where grey background patches came from)
-        fg = cv2.erode(np.isfinite(D).astype(np.uint8), np.ones((7, 7), np.uint8)).astype(bool)
-        # ...and away from depth steps (nose and ear edges) for the same reason
-        Df = np.where(np.isfinite(D), D, 0).astype(np.float32)
-        Dn = np.where(np.isfinite(D), D, 9.0).astype(np.float32)
-        k5 = np.ones((5, 5), np.uint8)
-        step = (cv2.dilate(Df, k5) - cv2.erode(Dn, k5)) > 0.03
-        step &= np.isfinite(D)
-        good_px = fg & ~step
-        vis[inside] = (z[inside] <= zi + 0.010) & good_px[v[inside], u[inside]]
+        if "good_px" not in kf:
+            d16 = kf["depth"]
+            d16 = np.where(d16 > 0, d16, cv2.medianBlur(d16, 5))  # close the pinholes between depth pixels
+            D = d16.astype(np.float32) / 1000.0
+            D[D == 0] = np.inf
+            kf["Dmin"] = cv2.erode(D, np.ones((3, 3), np.uint8))  # nearest measured surface around the pixel
+            # stay a few pixels inside your outline: the colour camera sits 5 cm to the side, so right at the
+            # edge it can see past you (that's where grey background patches came from)
+            fg = cv2.erode(np.isfinite(D).astype(np.uint8), np.ones((7, 7), np.uint8)).astype(bool)
+            # ...and away from depth steps (nose and ear edges) for the same reason
+            Df = np.where(np.isfinite(D), D, 0).astype(np.float32)
+            Dn = np.where(np.isfinite(D), D, 9.0).astype(np.float32)
+            k5 = np.ones((5, 5), np.uint8)
+            step = (cv2.dilate(Df, k5) - cv2.erode(Dn, k5)) > 0.03
+            step &= np.isfinite(D)
+            kf["good_px"] = fg & ~step
+        zi = kf["Dmin"][v[inside], u[inside]]
+        vis[inside] = (z[inside] <= zi + 0.010) & kf["good_px"][v[inside], u[inside]]
         ci = np.nonzero(cand)[0][vis]
         if len(ci) == 0:
-            continue
+            return None
         uvc, _ = colorcam.project(cam, pk[ci])
         ok = (uvc[:, 0] >= 1) & (uvc[:, 0] < img.shape[1] - 2) & (uvc[:, 1] >= 1) & (uvc[:, 1] < img.shape[0] - 2)
         ci, uvc = ci[ok], uvc[ok]
-        col = sample(img, uvc)
+        w = ((cos[ci] ** 2) * kf["quality"]).astype(np.float32)
+        return ci, uvc, w, sample(img, uvc)
+
+    # (tested: estimating the colour camera's delay and moving each photo to the pose at that moment found the
+    # delay, but didn't make the texture measurably closer to the truth, so it's not done)
+    for kf in views:
+        got = project(kf)
+        if got is None:
+            continue
+        ci, uvc, w, col = got
         # even out this photo's brightness against the scan's own colour on the same spots
         ref = base[ci].mean(0) + 1
         gain = np.clip(ref / (col.mean(0) + 1), 0.7, 1.4)
-        col *= gain
-        w = ((cos[ci] ** 2) * kf["quality"]).astype(np.float32)
         best_w[ci] = np.maximum(best_w[ci], w)
         seen_any[ci] = True
-        samples.append((ci.astype(np.int32), w, np.clip(col, 0, 255).astype(np.uint8)))
+        samples.append((ci.astype(np.int32), w, np.clip(col * gain, 0, 255).astype(np.uint8)))
+    imgs.clear()
     # each spot takes the photo that sees it best; neighbouring photos only blend where they're nearly as good
     # (a soft hand-over), so small misalignments between photos can't double the detail
     for ci, w, col in samples:

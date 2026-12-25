@@ -75,7 +75,8 @@ class Coverage:
             return "Lift your chin a little (shows under your chin)"
         if abs(ty - vy) < 20:
             return "Hold that angle a moment..."
-        return "Keep turning this way" if (ty - vy) * self.turn_sign() >= 0 else "Turn back the other way"
+        return ("Turn a little this way, then pause" if (ty - vy) * self.turn_sign() >= 0
+                else "Turn back the other way, pausing as you go")
 
     def turn_sign(self):
         return getattr(self, "_turn", 1.0)
@@ -108,6 +109,7 @@ class LiveTracker(threading.Thread):
         self.vol_h = self._vol(0.004)
         self.n = 0
         self.last_yaw = None
+        self.speed = 0.0
 
     @staticmethod
     def _vol(vs):
@@ -174,6 +176,7 @@ class LiveTracker(threading.Thread):
             if hfit >= 0.6 and angle_deg(np.linalg.inv(Th) @ Th2) < 15:
                 Th = Th2
         speed = angle_deg(np.linalg.inv(self.Th) @ Th) / max(dt, 1e-3) if self.model is not None else 0.0
+        self.speed = 0.6 * self.speed + 0.4 * speed  # smoothed, deg/s; the scanner shows it and takes photos by it
         self.vel = np.linalg.inv(self.T) @ T
         self.T, self.Th = T, Th
         self._fuse(self.vol_t, pts, cols, T)
@@ -190,7 +193,7 @@ class LiveTracker(threading.Thread):
         if self.sharp_ref is None:
             self.sharp_ref = sharp
         self.sharp_ref = max(self.sharp_ref * 0.995, sharp)
-        good = (sharp >= 0.45 * self.sharp_ref) and speed < 25.0
+        good = (sharp >= 0.45 * self.sharp_ref) and speed < 18.0  # (was 25: still smeared the photos)
         self.cov.add(view, good)
         if self.cov.view is not None:
             if self.last_yaw is not None:

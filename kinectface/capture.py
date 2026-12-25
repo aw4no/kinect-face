@@ -67,6 +67,13 @@ class Kinect:
                     self.floor = [float(fc.x), float(fc.y), float(fc.z), float(fc.w)]
         if self.rt.has_new_color_frame():
             self.color = self.rt.get_last_color_frame().reshape(COLOR_H, COLOR_W, 4)
+            # the colour camera drops from 30 to 15 photos a second when the room is too dark (it doubles the
+            # exposure), and then every photo of a turning head is smeared: track its rate to warn about it
+            now = time.time()
+            if getattr(self, "_ct", None) is not None:
+                self.color_fps = 0.9 * getattr(self, "color_fps", 30.0) + 0.1 / max(now - self._ct, 1e-3)
+            self._ct = now
+            self.color_n = getattr(self, "color_n", 0) + 1
         if self.rt.has_new_infrared_frame():
             self.ir = self.rt.get_last_infrared_frame().astype(np.uint16).reshape(DEPTH_H, DEPTH_W)
         if self.rt.has_new_depth_frame():
@@ -160,9 +167,9 @@ class Writer(threading.Thread):
             item = self.q.get()
             if item is None:
                 return
-            xyz, rgb, ir, body, head, t, photo, calib = item
+            xyz, rgb, ir, body, head, t, photo, calib, depth = item
             save_frame(os.path.join(self.folder, f"frame_{self.n:05d}.npz"), xyz, t, rgb=rgb, ir=ir,
-                       body=body, head=head)
+                       body=body, head=head, depth=depth)
             if photo is not None:  # full 1080p colour photo: build.bat paints the head with these
                 cv2.imwrite(os.path.join(self.folder, f"color_{self.n:05d}.jpg"), photo,
                             [cv2.IMWRITE_JPEG_QUALITY, 93])
@@ -242,6 +249,7 @@ def snap(k, out_root, frames=15):
 # ---------------------------------------------------------------- preview
 BOX = dict(below=0.24, above=0.17, half=0.16, depth=0.18)  # same as common.head_box
 NOSE_MIN, NOSE_MAX = 0.60, 0.85
+STEADY = 12.0  # deg/s: below this a photo counts as steady (sharp)
 PHOTO_EVERY = 3  # save a full 1080p colour photo every 3rd recorded frame (5 per second, ~0.4 MB each)  # metres from the Kinect to the tip of your nose
 
 
@@ -406,9 +414,16 @@ def preview_image(st, to_depth_px, to_color_px=None, color_bgra=None):
         row("NOSE DISTANCE", "-", False)
     hp = int(head_px.sum()) if head_px is not None else 0
     row("HEAD PIXELS", f"{hp:,}", hp > 2500)
+    cfps = st.get("color_fps")
+    if cfps is not None:
+        bright = cfps >= 24
+        row("LIGHT", "good" if bright else "too dark - photos blur, light your face", bright)
     if st["recording"]:
         lt = st.get("live")
         row("TRACKING", "following you" if lt is None or lt.ok else "lost - slow down", lt is None or lt.ok)
+        if lt is not None and lt.ok:
+            calm = lt.speed < STEADY * 1.5
+            row("SPEED", "steady - sharp photos" if calm else "too fast - pause at each angle", calm)
     ready = (st["source"] == "body" and found and nose is not None and NOSE_MIN <= nose <= NOSE_MAX
              and hp > 2500)
     # coverage map of your head: what's been seen by a sharp, steady photo
@@ -461,6 +476,7 @@ def main():
     cv2.namedWindow(win)
     writer, rec_t0, last_save = None, 0.0, 0.0
     rec_total = rec_found = 0
+    last_photo_n = -1
     live = None          # live head tracker + coverage map while recording
     last_cov = None      # the finished map stays on screen after a scan
     complete = False
@@ -511,7 +527,12 @@ def main():
                 if live is not None:  # how sharp is the colour camera's view of your face right now?
                     live.push(xyz, rgb, body, joint, face_sharpness(k, centre))
                 photo = calib = None
-                if rec_total % PHOTO_EVERY == 0:
+                # a photo every 3rd frame, and every frame while your head is nearly still: those are the sharp
+                # ones, so the texture has plenty of them to pick from
+                steady = live is not None and live.ok and live.speed < STEADY
+                cn = getattr(k, "color_n", None)  # same colour frame twice = no new photo
+                if (rec_total % PHOTO_EVERY == 0 or steady) and (cn is None or cn != last_photo_n):
+                    last_photo_n = cn
                     photo = np.ascontiguousarray(k.color[:, :, :3]).copy()  # BGRA -> BGR
                 if rec_total == 0:
                     # 3D point <-> colour pixel pairs from the mapper we just ran (k._col holds them)
@@ -520,7 +541,7 @@ def main():
                     sel = sel[np.random.default_rng(0).permutation(len(sel))[:20000]]
                     calib = (xyz.reshape(-1, 3)[sel].astype(np.float32), k._col[sel].astype(np.float32))
                 try:
-                    writer.q.put_nowait((x, rgb, k.ir.copy(), body, joint, now - rec_t0, photo, calib))
+                    writer.q.put_nowait((x, rgb, k.ir.copy(), body, joint, now - rec_t0, photo, calib, depth))
                     rec_total += 1
                     rec_found += centre is not None
                 except queue.Full:
@@ -539,7 +560,8 @@ def main():
         nose = float(np.percentile(xyz[head_px][:, 2], 1)) if head_px.sum() > 300 else None
         st = dict(depth=depth, mask=mask, head_px=head_px, centre=centre, source=source, body=body is not None, nose=nose,
                   recording=writer is not None, frames=n, found_pct=100.0 * rec_found / max(1, rec_total), msg=msg,
-                  live=live, cov=live.cov if live is not None else last_cov, complete=complete and writer is None)
+                  live=live, cov=live.cov if live is not None else last_cov, complete=complete and writer is None,
+                  color_fps=getattr(k, "color_fps", None))
         cv2.imshow(win, preview_image(st, k.to_depth_px, k.to_color_px, k.color))
         key = cv2.waitKey(1) & 0xFF
         if key in (ord("q"), 27):
@@ -574,6 +596,7 @@ def main():
                 writer.start()
                 rec_t0 = last_save = time.time()
                 rec_total = rec_found = 0
+                last_photo_n = -1
                 complete = False
                 from kinectface.live import LiveTracker
                 live = LiveTracker(fit_projection(proj_src))

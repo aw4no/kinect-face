@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.3.0 (2026-12-25)
+- Black hair: the Kinect gets little or no depth from dark hair, so the head had holes and a lumpy top. The
+  build now fills the missing hair with a smooth closed surface, trims it back wherever the Kinect saw the room
+  behind your head (so it can't come out bigger than you), and smooths the hair (never the face). On a fake
+  scan with 70% of hair pixels missing: hair coverage 74% -> 96%. **Rescan once**: the scanner now also saves
+  each frame's room depth, which the trimming needs (older scans get the fill without the trim).
+- Sharper photos: the scanner now also takes a photo on every frame while your head is nearly still (not only
+  every 3rd frame), and only steady moments count towards the coverage map (under 18 deg/s, was 25).
+- New checklist lines: LIGHT (the colour camera halves its frame rate in a dim room and every photo smears:
+  light your face) and SPEED (too fast: pause at each angle). Guidance says "turn a little, then pause".
+- Tried and left out: estimating the colour camera's delay behind the depth camera and moving each photo to
+  that moment. It found the delay but didn't make the texture measurably better.
+
 ## 1.2.0 (2026-12-24)
 - The Kinect Face app: one window with your scans (date, head coverage, frames, photos, built or not) and
   New scan, Build (with a progress bar), View, Export for website, Open folder, Delete, Check setup, Update.

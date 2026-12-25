@@ -54,18 +54,29 @@ def main(folder):
         mir = (np.nan, np.nan)
     # completeness: GT points on the outer head surface, found by casting rays at GT from all around
     gtm = o3d.geometry.TriangleMesh(o3d.utility.Vector3dVector(gv), o3d.utility.Vector3iVector(gf))
-    samp = np.asarray(gtm.sample_points_uniformly(200000).points)
-    samp = samp[samp[:, 1] > head_top - 0.22]
+    gtm.vertex_colors = gt.vertex_colors
+    sp = gtm.sample_points_uniformly(200000)
+    samp, scol = np.asarray(sp.points), np.asarray(sp.colors)
+    keep = samp[:, 1] > head_top - 0.22
+    samp, scol = samp[keep], scol[keep]
     # keep only points not buried inside another part: distance from GT surface along outward test
     sc = o3d.t.geometry.RaycastingScene()
     sc.add_triangles(o3d.t.geometry.TriangleMesh.from_legacy(gtm))
     occ = sc.compute_occupancy(o3d.core.Tensor(samp.astype(np.float32)), nsamples=3).numpy()
     outer = samp[occ < 0.5]
+    hair = scol[occ < 0.5].mean(1) < 0.3  # dark = hair (the synthetic hair colour)
     comp_d = dist_to(np.asarray(full.vertices), np.asarray(full.triangles), outer)
+    # hair accuracy: recon points whose nearest true surface is hair
+    tree = o3d.geometry.KDTreeFlann(o3d.geometry.PointCloud(o3d.utility.Vector3dVector(outer)))
+    rv_sel = rv[sel]
+    near_hair = np.array([hair[tree.search_knn_vector_3d(q, 1)[1][0]] for q in rv_sel[::7]])
+    acc_hair = acc[::7][near_hair] if near_hair.any() else np.array([np.nan])
     print(f"\nRESULT  frames used {info['used']}, skipped {info['skipped']}, turn {info['turn']:.0f} deg, {time.time() - t0:.0f} s")
     print(f"accuracy  median {np.median(acc) * 1000:.2f} mm, 95% {np.percentile(acc, 95) * 1000:.2f} mm")
     print(f"handedness  cheek bump x: recon side {'OK' if mir[0] < 0.02 else 'WRONG'} (off by {mir[0] * 1000:.0f} mm)")
     print(f"completeness  {np.mean(comp_d < 0.004) * 100:.1f}% of the true head surface within 4 mm")
+    print(f"hair  {np.mean(comp_d[hair] < 0.004) * 100:.1f}% of the true hair within 4 mm, "
+          f"median error {np.nanmedian(acc_hair) * 1000:.2f} mm, 95% {np.nanpercentile(acc_hair, 95) * 1000:.2f} mm")
     print(f"glb triangles {len(small.triangles)}")
     return acc, mir, comp_d
 

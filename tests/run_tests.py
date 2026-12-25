@@ -66,6 +66,20 @@ def main():
         check("face.glb has texture + infrared", "TEXCOORD_0" in attrs and "_IR" in attrs and "images" in j,
               f"{len(b) / 1e6:.1f} MB")
 
+        # 1b. black hair: most hair pixels come back empty from the Kinect, the rest are noisy
+        print("1b. Black hair")
+        s1b = os.path.join(tmp, "hair")
+        synth(s1b, "--seconds", "12" if quick else "20", "--sway", "95", "--pitch", "10", "--noise", "0.004",
+              "--jitter", "0.03", "--hair", "0.7", "--photos", "3")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            evaluate(s1b)
+        hl = next((l for l in out.getvalue().splitlines() if l.startswith("hair ")), "")
+        import re
+        hc = float(re.search(r"([\d.]+)% of the true hair", hl).group(1)) if hl else 0.0
+        check("black hair filled in (over 90% within 4 mm)", hc > 90, hl.strip())
+        check("hair trimmed with the room's depth", "carved" in out.getvalue())
+
         # 2. old scans (no photos) still build, with scan colour
         print("2. Old scans without photos")
         s2 = os.path.join(tmp, "old")
