@@ -340,7 +340,8 @@ def reconstruct(folder, voxel=0.002, tris=60000, step=None, texture="auto", shou
         by_num_d = {int(os.path.basename(q)[6:11]): q for q in paths}
         dnums = sorted(head_poses)[:: max(1, len(head_poses) // 60)]
         depths = {n_: load_frame(by_num_d[n_])["depth"] for n_ in dnums if n_ in by_num_d}
-        done = complete_head(vol, head0, D, {n_: head_poses[n_] for n_ in depths}, depths, grid, log=log)
+        done = complete_head(vol, head0, D, {n_: head_poses[n_] for n_ in depths}, depths, grid, log=log,
+                             measured=mesh)
         if done is not None:
             mesh = done
     mesh = clean(mesh)

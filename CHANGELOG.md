@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.1 (2026-12-25)
+- More accurate head shape: the filled-in surface from 1.3.0 is now put back onto the measured surface
+  wherever there is one, so only real gaps are made up. Hair scan: worst 5% 7.2 -> 6.7 mm, hair within 4 mm
+  96.5% -> 97.4%. Normal scan: worst 5% 3.27 -> 3.19 mm.
+- Tried and left out: 1.5 mm voxels with the new fill (1.13 mm typical, 3.49 mm worst 5%: worse).
+
 ## 1.3.0 (2026-12-25)
 - Black hair: the Kinect gets little or no depth from dark hair, so the head had holes and a lumpy top. The
   build now fills the missing hair with a smooth closed surface, trims it back wherever the Kinect saw the room
